@@ -6,7 +6,7 @@ lives here:
 
 - Custom connection mode — the agent serves at the public Wasmer URL
   (/submit) instead of polling an Agentverse mailbox.
-- Admin REST endpoints — POST /admin/stop and /admin/start.
+- Admin REST endpoints — POST /admin/stop and POST /admin/start.
 - Inspector link pointing at the public Wasmer URL.
 - Remote /connect patch so the browser Inspector can reach the agent.
 """
@@ -26,30 +26,30 @@ import wasmer_agent
 
 from agent import create_uagent  # /app/agent.py — shared module, Agentverse entry
 
+
+def _patch_start_server(agent):
+    """Point the Agentverse inspector link at the public Wasmer URL."""
+    original_start_server = agent.start_server
+
+    async def _start_server():
+        public_url = os.getenv("AGENT_PUBLIC_URL", "").strip()
+        if not public_url:
+            await original_start_server()
+            return
+        if getattr(agent, "_enable_agent_inspector", True):
+            inspector_url = f"{agent._agentverse.url}/inspect/"
+            escaped_uri = urllib.parse.quote(public_url, safe="/")
+            agent._logger.info(
+                f"Agent inspector available at {inspector_url}"
+                f"?uri={escaped_uri}&address={agent.address}"
+            )
+        await agent._server.serve()
+
+    agent.start_server = _start_server
+
+
 agent = create_uagent(endpoint=wasmer_agent.custom_endpoint())
-
-# Point the Agentverse inspector link at the public Wasmer URL instead of
-# the in-container 127.0.0.1:PORT (override with AGENT_PUBLIC_URL).
-_original_start_server = agent.start_server
-
-
-async def _start_server():
-    public_url = os.getenv("AGENT_PUBLIC_URL", "").strip()
-    if not public_url:
-        await _original_start_server()
-        return
-    if getattr(agent, "_enable_agent_inspector", True):
-        inspector_url = f"{agent._agentverse.url}/inspect/"
-        escaped_uri = urllib.parse.quote(public_url, safe="/")
-        agent._logger.info(
-            f"Agent inspector available at {inspector_url}"
-            f"?uri={escaped_uri}&address={agent.address}"
-        )
-    await agent._server.serve()
-
-
-agent.start_server = _start_server
-
+_patch_start_server(agent)
 wasmer_agent.attach_admin(agent)
 
 if __name__ == "__main__":
