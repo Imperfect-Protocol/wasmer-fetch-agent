@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+wasmer-bundle/
+wasmer-agent/vendor/
+wasmer-agent/fs/
+wasmer-agent/modules/
+wasmer-agent/.cache/
+.DS_Store
+
