@@ -1,13 +1,14 @@
-"""Wasmer runtime helpers for the SyndiNERD fetch-agent.
+"""Wasmer runtime helpers for uAgent apps.
 
 Bundled in the sadhbh-c0d3/fetch-agent Wasmer package (as
 ``/vendor/wasmer_agent.py``) so Wasmer-hosted apps get:
 
 - **Custom connection mode** — the agent is reachable at its public Wasmer
-  URL (``https://syndinerd-agent.imperfectprotocol.ie/submit``) instead of polling an
-  Agentverse mailbox. Under WASIX this is the default; override with
-  ``AGENT_CUSTOM_ENDPOINT`` or ``AGENT_PUBLIC_URL``, or set
-  ``AGENT_CONNECTION=mailbox``/``proxy`` to disable it.
+  URL instead of polling an Agentverse mailbox. Set ``AGENT_PUBLIC_URL``
+  (base public URL; ``/submit`` is appended) or ``AGENT_CUSTOM_ENDPOINT``
+  (explicit full endpoint). Under WASIX Custom is the default when
+  ``AGENT_PUBLIC_URL`` is set; set ``AGENT_CONNECTION=mailbox``/``proxy``
+  to disable it.
 - **Admin REST endpoints** — ``POST /admin/stop`` and ``POST /admin/start``
   to disconnect/reconnect a mailbox client, gated by ``ADMIN_APIKEY`` when
   set in the environment (never read from .env).
@@ -18,8 +19,6 @@ import os
 import sys
 import urllib.parse
 
-DEFAULT_PUBLIC_URL = "https://syndinerd-agent.imperfectprotocol.ie"
-
 
 def custom_endpoint():
     """Return the public ``/submit`` endpoint for Custom mode, or None to
@@ -27,8 +26,8 @@ def custom_endpoint():
 
     - ``AGENT_CUSTOM_ENDPOINT`` overrides directly.
     - ``AGENT_CONNECTION=mailbox|proxy`` disables Custom.
-    - Under WASIX (Wasmer) Custom is the default, using
-      ``AGENT_PUBLIC_URL`` or ``DEFAULT_PUBLIC_URL`` + ``/submit``;
+    - ``AGENT_PUBLIC_URL`` supplies the base public URL; ``/submit`` is
+      appended. Under WASIX (Wasmer) Custom is the default when it is set;
       outside WASIX Custom is opt-in via ``AGENT_CONNECTION=custom``.
     """
     explicit = os.getenv("AGENT_CUSTOM_ENDPOINT", "").strip()
@@ -38,8 +37,8 @@ def custom_endpoint():
     if mode in ("mailbox", "proxy"):
         return None
     public = os.getenv("AGENT_PUBLIC_URL", "").strip()
-    if mode == "custom" or sys.platform == "wasix":
-        return (public or DEFAULT_PUBLIC_URL).rstrip("/") + "/submit"
+    if public and (mode == "custom" or sys.platform == "wasix"):
+        return public.rstrip("/") + "/submit"
     return None
 
 
@@ -101,11 +100,14 @@ def attach_admin(agent):
         address: str = ""
 
     def _inspector_url():
-        public_url = os.getenv("AGENT_PUBLIC_URL", "").strip() or DEFAULT_PUBLIC_URL
-        escaped_uri = urllib.parse.quote(public_url, safe="/")
+        public_url = os.getenv("AGENT_PUBLIC_URL", "").strip()
         agentverse = getattr(agent, "_agentverse", None)
         base = str(getattr(agentverse, "url", "") or "https://agentverse.ai").rstrip("/")
-        return f"{base}/inspect/?uri={escaped_uri}&address={agent.address}"
+        query = f"address={agent.address}"
+        if public_url:
+            escaped_uri = urllib.parse.quote(public_url, safe="/")
+            query = f"uri={escaped_uri}&{query}"
+        return f"{base}/inspect/?{query}"
 
     async def _handle_root(ctx):
         return HealthResponse(status="ok", agent=agent.address,

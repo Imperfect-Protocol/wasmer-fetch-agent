@@ -1,20 +1,18 @@
 # sadhbh-c0d3/fetch-agent
 
-A self-contained **Python 3.13 WASIX runtime with the SyndiNERD fetch-agent
-dependencies bundled** — like `python/python`, plus `uagents`, `uagents-core`
-and `python-dotenv` (and everything they need) preinstalled in `/vendor`.
+A self-contained **Python 3.13 WASIX runtime with uAgent dependencies
+bundled** — like `python/python`, plus `uagents`, `uagents-core` and
+`python-dotenv` (and everything they need) preinstalled in `/vendor`.
 It contains no application code: mount your own app and run it with the
 `python` module from this package.
 
 Published to the Wasmer registry as `sadhbh-c0d3/fetch-agent` (current
-version: **0.1.7**). The runtime includes the Wasmer helper module
+version: **0.1.8**). The runtime includes the Wasmer helper module
 `/vendor/wasmer_agent.py` (Custom connection mode, admin REST endpoints,
 health endpoint, and the remote `/connect` patch for the Agentverse
 Inspector).
 
 - Package: https://wasmer.io/sadhbh-c0d3/fetch-agent
-- Live app using it: https://syndinerd-agent.imperfectprotocol.ie
-- Agent address: `agent1qv0n2atenmpqkpt6jdmq06thl4p9wracm0lpxzg0ymn26s0a29zp5zxf948`
 
 ## Use it from another Wasmer package (`wasmer.toml`)
 
@@ -23,7 +21,7 @@ script with the package's `python` module and `/vendor` on `PYTHONPATH`:
 
 ```toml
 [dependencies]
-"sadhbh-c0d3/fetch-agent" = "=0.1.7"
+"sadhbh-c0d3/fetch-agent" = "=0.1.8"
 
 [fs]
 "/app" = "./"
@@ -41,6 +39,7 @@ env = [
   "PYTHONPATH=/vendor:/app",
   "SSL_CERT_DIR=/etc/ssl/certs",
   "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt",
+  "AGENT_PUBLIC_URL=https://your-app.example.com",
 ]
 ```
 
@@ -78,21 +77,19 @@ wasmer run --net sadhbh-c0d3/fetch-agent --command=pip -- list
 
   Notes:
   - `grpcio` is replaced by a tiny stub (`grpc_stub.py` → `vendor/grpc`):
-    gRPC contract queries hang under WASIX, and the mailbox chat agent does
-    not use the Almanac contract. The stub raises `RpcError` immediately so
+    gRPC contract queries hang under WASIX, and agents using the mailbox do
+    not need the Almanac contract. The stub raises `RpcError` immediately so
     uagents disables contract interactions and starts.
-  - `openai` (listed in the starter requirements but not imported by the
-    agent — it uses stdlib HTTP) and cosmpy's unused `virtualenv` tooling
-    are omitted to keep the package small.
+  - Unused virtualenv tooling pulled in by cosmpy metadata is pruned to keep
+    the package small.
 - `vendor/wasmer_agent.py` (source: `wasmer_agent.py`) — Wasmer runtime
   helpers:
   - **Custom connection mode** (`custom_endpoint()`): under WASIX the agent
-    uses its public URL (`https://syndinerd-agent.imperfectprotocol.ie/submit`)
-    as its uAgent endpoint instead of polling an Agentverse mailbox.
-    Overrides:
+    can use its public URL as its uAgent endpoint instead of polling an
+    Agentverse mailbox. Configuration:
     - `AGENT_CUSTOM_ENDPOINT` — explicit full `/submit` endpoint URL.
-    - `AGENT_PUBLIC_URL` — base public URL; `/submit` is appended (defaults
-      to `https://syndinerd-agent.imperfectprotocol.ie`).
+    - `AGENT_PUBLIC_URL` — base public URL; `/submit` is appended. Required
+      for Custom mode under WASIX (no default is baked into the runtime).
     - `AGENT_CONNECTION=mailbox|proxy` — disable Custom mode.
     - Outside WASIX, Custom mode is opt-in with `AGENT_CONNECTION=custom`.
   - **Admin REST endpoints** (`attach_admin(agent)`):
@@ -105,18 +102,18 @@ wasmer run --net sadhbh-c0d3/fetch-agent --command=pip -- list
     - `GET /` — `200 {"status": "ok", "agent": "...", "inspector": "..."}`
       (keeps Wasmer Edge health checks from restarting the app).
     - `GET /inspector` — `{"url": "...", "address": "..."}` Agentverse
-      Inspector URL pointing at the public custom domain.
+      Inspector URL pointing at `AGENT_PUBLIC_URL`.
   - **Remote `/connect` patch** (`allow_remote_connect()`): uagents normally
     rejects `/connect` and `/disconnect` unless the client is `127.0.0.1`;
     the patch treats those paths as local so the browser-based Agentverse
     Inspector can connect to a public Wasmer URL. Agentverse credentials and
     identity proof are still required.
-- `wasmer.toml`, `app.yaml` — package and Wasmer Edge app manifests.
+- `wasmer.toml`, `app.yaml` — package manifest.
 
 ## Rebuild and publish the runtime package
 
-Bump the version in `wasmer-agent/wasmer.toml` (and in the app manifest
-`wasmer.toml` dependency when consuming it), then:
+Bump the version in `wasmer-agent/wasmer.toml` (and in any consuming app
+manifest's dependency when consuming it), then:
 
 ```sh
 cd wasmer-agent
@@ -134,103 +131,3 @@ wasmer package search sadhbh-c0d3/fetch-agent
 `build.sh` uses `PYTHON=/path/to/python` to override pip's interpreter
 (defaults to `../.venv/bin/python`). `wasmer whoami` must show
 `sadhbh-c0d3`.
-
-## Deploy the SyndiNERD app on Wasmer Edge (HOW TO)
-
-The app manifest lives at the `shipmas-starter/` root (`wasmer.toml` +
-`app.yaml`) and depends on the runtime package above.
-
-1. **Point the app at the latest runtime.** In root `wasmer.toml`:
-
-   ```toml
-   [package]
-   name = "sadhbh-c0d3/syndinerd-agent"
-   version = "0.1.12"          # bump for every deploy
-
-   [dependencies]
-   "sadhbh-c0d3/fetch-agent" = "=0.1.7"
-   ```
-
-2. **Assemble `dist/`** (copies agent source, docs README, `.env` from the
-   OS environment / `~/.syndinerd/set-vars.sh`, plus `wasmer.toml` and
-   `app.yaml`):
-
-   ```sh
-   cd /Users/sadhbh/src/ImperfectProtocol/shipmas-starter
-   make build
-   ```
-
-   Required runtime secrets in the build environment (never committed):
-   `AGENT_SEED`, `SYNDINERD_AGENT_URL`, `SYNDINERD_API_KEY`,
-   `NEBIUS_API_KEY` / `NEBIUS_MODEL_ID` (optional), `MS_PROJECT_ID` /
-   `MS_INGEST_KEY` (optional). `ADMIN_APIKEY` is **not** stored in `.env`;
-   pass it at request time only.
-
-3. **Deploy to Wasmer Edge** (publishes the app package too):
-
-   ```sh
-   cd dist
-   wasmer deploy --non-interactive --publish-package
-   ```
-
-   The app is `sadhbh-c0d3/syndinerd-agent` (`app_id` in `dist/app.yaml`).
-   Check status with:
-
-   ```sh
-   wasmer app list
-   wasmer app get sadhbh-c0d3/syndinerd-agent
-   ```
-
-4. **Custom domain + Cloudflare DNS setup** (`syndinerd-agent.imperfectprotocol.ie`):
-   - The Wasmer app must have the custom domain attached (shown under
-     `aliases` / `domains` in `wasmer app get sadhbh-c0d3/syndinerd-agent`).
-   - In **Cloudflare dashboard → imperfectprotocol.ie → DNS → Records**,
-     create/verify:
-     - **Type:** `CNAME`
-     - **Name:** `syndinerd-agent`
-     - **Target:** the Wasmer app permalink from `wasmer app get`
-       (currently `vgh0i6t5p3v3.id.wasmer.app`)
-     - **Proxy status:** **DNS only** (grey cloud) — this is the live setup.
-       Wasmer Edge terminates TLS and serves the uAgents HTTP endpoints
-       directly. Do not use `syndinerd-agent.wasmer.app`; that hostname is
-       not assigned to this app.
-     - **TTL:** Auto.
-   - Verify DNS + TLS:
-
-     ```sh
-     dig +short syndinerd-agent.imperfectprotocol.ie CNAME
-     curl -sS https://syndinerd-agent.imperfectprotocol.ie/
-     curl -sS https://syndinerd-agent.imperfectprotocol.ie/agent_info
-     ```
-
-   - **If you enable Cloudflare proxy (orange cloud):** set SSL/TLS mode to
-     **Full (strict)**, preserve the Host header/SNI, disable caching for
-     API paths, and exempt these paths from WAF Managed Challenges, Bot
-     Fight / Super Bot Fight Mode and rate limiting:
-     `/submit`, `/connect`, `/disconnect`, `/agent_info`, `/admin/*`,
-     `/`, `/inspector`. Agentverse Inspector calls `/connect` from the
-     browser and ASI:One posts to `/submit`; both must reach Wasmer
-     unmodified (200/4xx JSON, not a Cloudflare challenge page). DNS-only
-     avoids all of these issues.
-
-5. **Connect Agentverse in Custom mode** (no mailbox polling):
-   - Open the Inspector URL from `GET /inspector` (or
-     `https://agentverse.ai/inspect/?uri=https%3A//syndinerd-agent.imperfectprotocol.ie&address=agent1qv0n2atenmpqkpt6jdmq06thl4p9wracm0lpxzg0ymn26s0a29zp5zxf948`).
-   - Choose **Connect → Custom** and enter
-     `https://syndinerd-agent.imperfectprotocol.ie/submit`.
-   - `/agent_info` should show `"agent_type": "custom"` and that `/submit`
-     endpoint.
-
-6. **Control and verify the live agent** from the repo root:
-
-   ```sh
-   ./skynerd_wasmer.sh status      # GET / health + agent address + inspector URL
-   ./skynerd_wasmer.sh info        # GET /agent_info
-   ./skynerd_wasmer.sh inspector   # print Agentverse inspector URL
-   ./skynerd_wasmer.sh ready       # HEAD /submit readiness probe
-   ADMIN_APIKEY=... ./skynerd_wasmer.sh stop
-   ADMIN_APIKEY=... ./skynerd_wasmer.sh start
-   ```
-
-   Override the base URL with `SKYNERD_WASMER_URL` if needed. `ADMIN_APIKEY`
-   is read from the shell environment only (never `.env`).

@@ -1,8 +1,8 @@
-"""Wasmer Edge entry point for the SyndiNERD agent.
+"""Wasmer Edge entry point for a uAgent on the fetch-agent WASIX runtime.
 
-Runs on Wasmer via the fetch-agent WASIX runtime: the app wasmer.toml
-points main-args at /app/wasmer_main.py. agent.py stays the shared module
-AND the Agentverse entry; everything Wasmer-specific lives here:
+The app wasmer.toml points main-args at /app/wasmer_main.py. agent.py stays
+the shared module AND the Agentverse entry; everything Wasmer-specific
+lives here:
 
 - Custom connection mode — the agent serves at the public Wasmer URL
   (/submit) instead of polling an Agentverse mailbox.
@@ -17,7 +17,7 @@ import urllib.parse
 
 if sys.platform == "wasix":
     # WASIX gRPC contract queries block during Agent init; the Almanac
-    # contract is not used by the mailbox chat agent — skip the probe.
+    # contract is not used by a mailbox agent — skip the probe.
     import uagents.agent as _uagents_agent
     _uagents_agent.get_almanac_contract = lambda *args, **kwargs: None
 
@@ -35,8 +35,6 @@ _original_start_server = agent.start_server
 
 async def _start_server():
     public_url = os.getenv("AGENT_PUBLIC_URL", "").strip()
-    if not public_url and sys.platform == "wasix":
-        public_url = wasmer_agent.DEFAULT_PUBLIC_URL
     if not public_url:
         await _original_start_server()
         return
