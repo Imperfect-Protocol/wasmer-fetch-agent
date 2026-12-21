@@ -11,6 +11,7 @@ lives here:
 - Remote /connect patch so the browser Inspector can reach the agent.
 """
 
+import asyncio
 import os
 import sys
 import urllib.parse
@@ -25,6 +26,36 @@ if sys.platform == "wasix":
 import wasmer_agent
 
 from agent import create_uagent  # /app/agent.py — shared module, Agentverse entry
+
+
+def _patch_delivery_retry():
+    """Retry failed outbound envelope delivery (e.g. peer endpoint 429s).
+
+    uAgents' dispenser logs a failed HTTP POST and drops the reply. Peer
+    agent webhooks such as Kitana's may briefly rate-limit (429), which
+    otherwise leaves the peer waiting forever. Retry with bounded
+    exponential backoff before giving up.
+    """
+    import uagents.communication as communication
+
+    original = communication.send_exchange_envelope
+    if getattr(original, "_syndinerd_retry", False):
+        return
+
+    async def retrying_send_exchange_envelope(*args, **kwargs):
+        delay = 2.0
+        result = None
+        for attempt in range(6):
+            result = await original(*args, **kwargs)
+            status = str(getattr(result, "status", "")).lower()
+            if "fail" not in status or attempt == 5:
+                return result
+            await asyncio.sleep(delay)
+            delay = min(30.0, delay * 2)
+        return result
+
+    retrying_send_exchange_envelope._syndinerd_retry = True
+    communication.send_exchange_envelope = retrying_send_exchange_envelope
 
 
 def _patch_start_server(agent):
@@ -48,6 +79,7 @@ def _patch_start_server(agent):
     agent.start_server = _start_server
 
 
+_patch_delivery_retry()
 agent = create_uagent(endpoint=wasmer_agent.custom_endpoint())
 _patch_start_server(agent)
 wasmer_agent.attach_admin(agent)
